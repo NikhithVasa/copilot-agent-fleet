@@ -1,0 +1,41 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Copilot Agent Fleet</title>
+  <link rel="stylesheet" href="/style.css">
+  <script src="/viewer.js" defer></script>
+</head>
+<body>
+  <header>
+    <div><p class="eyebrow">PERSISTED RUN OBSERVATORY</p><h1>Copilot Agent Fleet</h1></div>
+    <span id="status" class="badge">Waiting</span>
+  </header>
+  <main>
+    <p id="connection" role="status" aria-live="polite">Connecting to the local run…</p>
+    <section aria-labelledby="run-heading">
+      <h2 id="run-heading">Run overview</h2>
+      <p id="identity">Waiting for summary.json</p>
+      <p id="mapping">Independent agent sessions share a bounded pool of OS workers.</p>
+      <dl id="counts" class="counts"></dl>
+      <p id="run-error" class="error" role="alert" hidden></p>
+    </section>
+    <section aria-labelledby="workers-heading">
+      <h2 id="workers-heading">Worker pool</h2>
+      <p class="muted">A worker runs one agent turn at a time. Completed turns release the worker back to idle.</p>
+      <div id="workers" class="workers"></div>
+    </section>
+    <section aria-labelledby="timeline-heading">
+      <div class="section-heading">
+        <h2 id="timeline-heading">Event timeline</h2>
+        <label>Agent <select id="agent"><option value="">All agents</option></select></label>
+      </div>
+      <p class="muted">Newest first · tool calls, completed turns, and verified handoff details from the event log.</p>
+      <p id="timeline-count"></p>
+      <ol id="timeline" class="timeline"></ol>
+    </section>
+  </main>
+  <footer>Read-only · loopback only · refreshes every second · live runs and persisted replays</footer>
+</body>
+</html>
