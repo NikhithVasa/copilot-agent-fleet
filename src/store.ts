@@ -20,10 +20,11 @@ export async function atomicJson(path: string, value: unknown): Promise<void> {
 
 async function checkTree(path: string): Promise<void> {
   const info = await lstat(path);
+  if (info.isSymbolicLink() || (!info.isDirectory() && (!info.isFile() || info.nlink !== 1))) {
+    throw new Error("Snapshots reject symlinks, hardlinks, and non-regular files");
+  }
   if (info.isDirectory()) {
     for (const entry of await readdir(path)) await checkTree(join(path, entry));
-  } else if (!info.isFile() || info.nlink !== 1) {
-    throw new Error("Snapshots reject symlinks, hardlinks, and non-regular files");
   }
 }
 

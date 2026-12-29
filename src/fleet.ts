@@ -4,7 +4,7 @@ import { mkdir, open } from "node:fs/promises";
 import { basename, join } from "node:path";
 import { publicError } from "./auth.js";
 import { WorkerPool, type TurnExecutor } from "./pool.js";
-import { countPrompt, CSV_NAME, readCsv, savePrompt, verifyAnswer, verifyCsv } from "./signups.js";
+import { countPrompt, openCsv, readCsv, savePrompt, verifyAnswer, verifyCsv } from "./signups.js";
 import { SnapshotStore, type AgentState } from "./store.js";
 import type { FleetEvent, Phase, RunSummary, TurnJob } from "./types.js";
 
@@ -101,7 +101,7 @@ export async function runFleet(options: FleetOptions): Promise<RunSummary> {
       if (phase === "save") {
         // Make a host-side change the original conversation cannot know about.
         const original = await readCsv(workspace);
-        const csv = await open(join(workspace, CSV_NAME), constants.O_WRONLY | constants.O_APPEND | constants.O_NOFOLLOW);
+        const csv = await openCsv(workspace, constants.O_WRONLY | constants.O_APPEND);
         try { await csv.writeFile(`${original.endsWith("\n") ? "" : "\n"}Rae${String(state.number).padStart(3, "0")},Fri\n`); }
         finally { await csv.close(); }
         await verifyCsv(workspace, state.number, true);

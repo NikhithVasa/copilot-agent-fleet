@@ -22,10 +22,25 @@ jobs:
             node: 24
           - os: macos-latest
             node: 22
+          - os: windows-latest
+            node: 22
+          - os: windows-latest
+            node: 24
     timeout-minutes: 15
     steps:
+      - name: Preserve LF source line endings
+        run: git config --global core.autocrlf false
       - name: Check out source
         uses: actions/checkout@v4
+      # Hosted runners are administrators. This enables symlink regression tests
+      # only; the application does not require Developer Mode or elevation.
+      - name: Enable Windows symlink regression tests
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $path = 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\AppModelUnlock'
+          New-Item -Path $path -Force | Out-Null
+          Set-ItemProperty -Path $path -Name AllowDevelopmentWithoutDevLicense -Type DWord -Value 1
       - name: Set up Node.js
         uses: actions/setup-node@v4
         with:

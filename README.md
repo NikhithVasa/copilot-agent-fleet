@@ -6,14 +6,44 @@ This is a local process-pool demonstration—not Kubernetes orchestration, conta
 
 ## Requirements
 
-- Node.js **22.12 or later** and npm.
-- macOS or Linux with POSIX process-group support. Windows is unsupported because descendant-process cleanup relies on POSIX process groups.
+- Node.js **22 LTS or 24 LTS**, version **22.12 or later**, and npm.
+- macOS, Linux, or native **Windows 10/11 x64**. Windows does not require WSL, Docker, an Administrator shell, or Developer Mode to run the application.
 - GitHub authentication with access to GitHub Copilot, an eligible subscription, and access to the selected model.
 - Network access to GitHub Copilot services.
 
 Model availability depends on your account and organization policies. The default model is `auto`, letting Copilot select a model your account can use; request a specific model with `--model ID`. Explicitly requested model IDs are respected, never silently switched to another model. A subscription does **not** mean unlimited usage: billing, premium-request allowances, concurrency limits, and rate limits still apply. The 100-agent preset can generate substantial traffic and billable usage. Start small.
 
 ## Install and authenticate
+
+### Native Windows 10/11 x64 (PowerShell)
+
+Install official [Git for Windows](https://gitforwindows.org/), [Node.js 22 LTS or 24 LTS](https://nodejs.org/en/download) (at least 22.12), and [GitHub CLI](https://cli.github.com/). If you use Windows Package Manager, these are the exact package IDs:
+
+```powershell
+winget install --exact --id Git.Git
+winget install --exact --id OpenJS.NodeJS.LTS
+winget install --exact --id GitHub.cli
+```
+
+The LTS package follows the current Node.js LTS release; use the official Node.js download if you specifically need 22 LTS or 24 LTS. Installers may request elevation, but running the fleet never requires an Administrator shell. **Close and reopen PowerShell after installation** so it picks up the updated `PATH`.
+
+A short checkout path such as `C:\src\copilot-agent-fleet` is recommended to reduce legacy Windows path-length issues. From a writable checkout parent directory (for example `C:\src`, if writable by your user), run in normal PowerShell:
+
+```powershell
+git clone https://github.com/NikhithVasa/copilot-agent-fleet.git
+cd copilot-agent-fleet
+npm.cmd ci
+npm.cmd run build
+gh auth login
+npm.cmd start -- doctor
+npm.cmd start -- run --small
+```
+
+Use `npm.cmd` in PowerShell to avoid selecting `npm.ps1`, which the default execution policy may block. No execution-policy change or Administrator shell is needed.
+
+Use the interactive GitHub CLI login rather than putting tokens in command history. Existing token environment variables take precedence over that login, as listed below. The SDK includes the native Windows runtime; **do not install a separate Copilot CLI**. The dashboard is available at `http://127.0.0.1:8174`; press **Ctrl+C** in PowerShell to stop the dashboard and active workers, including their runtime process trees. The small run makes real, potentially billable model calls.
+
+### macOS and Linux
 
 ```sh
 git clone https://github.com/NikhithVasa/copilot-agent-fleet.git
@@ -88,7 +118,7 @@ Every agent gets one initial turn. `--follow-ups K` selects K returning agents, 
 | `--port PORT` | 8174 | Local dashboard port |
 | `--no-viewer` | off | Exit at completion rather than keeping the dashboard running |
 
-Use a preset or explicit sizing for predictable configuration. The dashboard is enabled by default and stays running after completion until **Ctrl+C**. For unattended runs, use `--no-viewer`.
+Use a preset or explicit sizing for predictable configuration. The dashboard is enabled by default at `http://127.0.0.1:8174` and stays running after completion until **Ctrl+C**. Ctrl+C also stops active workers and their runtime process trees. For unattended runs, use `--no-viewer`.
 
 ## View persisted results
 
@@ -133,12 +163,15 @@ On macOS arm64 with Node.js 22.23.3, the TypeScript build and an authenticated `
 
 The 100-agent/20-worker topology is covered by the offline suite; a live 100-agent run is not claimed.
 
+This observed live result is macOS-only. No Windows build, offline-test, or authenticated live-inference result is claimed here; Windows CI jobs below provide offline coverage when they actually run, not live service validation.
+
 ## Privacy and security boundary
 
 This application assumes **one trusted local operator**. It is **not a hardened sandbox for hostile code or mutually untrusted tenants**. A process pool is not a container boundary. Use separately configured containers or stronger external isolation for hostile or multi-tenant workloads; this repository does not provision them.
 
 - Run directories contain private prompts, conversation history, workspace data, and checkpoints. Treat the whole run root as sensitive.
 - The default `.fleet/` root is gitignored. If you choose another root, keep it outside version control or add your own ignore rule.
+- On Windows, keep `.fleet/` (or your chosen run root) in a private user folder and restrict access using Windows folder ACLs. POSIX `chmod` is not a Windows privacy control; a short checkout path alone does not make its contents private.
 - Credentials do not belong in run manifests or the dashboard. Do not put secrets in prompts, CSV data, or model-generated text either.
 - Keep the dashboard local. Do not expose it through port forwarding, a public proxy, or an untrusted network without adding appropriate access controls.
 - Remove persisted runs only when you no longer need their private history or checkpoints; keep any backups private as well.
@@ -154,7 +187,7 @@ npm test
 
 The automated tests use explicitly injected deterministic harnesses and run offline. They exercise application behavior without submitting billable Copilot prompts. They are **not proof that live authentication, model access, or SDK conversation restoration has succeeded**. There is no application flag that replaces the real SDK/model with scripted answers.
 
-CI installs from the lockfile, builds, and runs offline tests on Ubuntu with Node.js 22 and 24, plus macOS with Node.js 22 for filesystem coverage. CI requires no Copilot secret and intentionally does not run authenticated fleet commands. To validate a real account and service integration, run `doctor`, then a small live fleet yourself and inspect its recorded results.
+CI is configured to install from the lockfile, build, and run offline tests on Ubuntu with Node.js 22 and 24, macOS with Node.js 22, and native Windows with Node.js 22 and 24. Windows hosted runners enable Developer Mode **only for symlink regression tests**; this CI-only machine setting is not an application or production runtime requirement. Source checkout uses LF line endings on every runner. CI requires no Copilot secret and intentionally does not run authenticated fleet commands. To validate a real account and service integration, run `doctor`, then a small live fleet yourself and inspect its recorded results.
 
 ## Inspiration and license
 

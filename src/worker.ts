@@ -28,12 +28,12 @@ process.on("message", async (request: WorkerRequest) => {
   }
 });
 
-// A dead orchestrator must not leave a runtime (and a billable turn) behind.
-process.on("disconnect", () => {
+// Console Ctrl+C is delivered to Windows workers too. Stop the owned runtime
+// before exiting, just as when the orchestrator disconnects or asks us to stop.
+const shutdown = () => {
   if (active) active.abort();
   else process.exit(0);
-});
-process.on("SIGTERM", () => {
-  if (active) active.abort();
-  else process.exit(0);
-});
+};
+process.on("disconnect", shutdown);
+process.on("SIGTERM", shutdown);
+process.on("SIGINT", shutdown);

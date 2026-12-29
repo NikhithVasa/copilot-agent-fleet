@@ -1,5 +1,8 @@
-import { fork, type ChildProcess } from "node:child_process";
+import { execFile, fork, type ChildProcess } from "node:child_process";
+import { promisify } from "node:util";
 import type { TurnJob, TurnResult, WorkerResponse } from "./types.js";
+
+const exec = promisify(execFile);
 
 export interface TurnExecutor {
   run(workerId: number, job: TurnJob, onTool: (name: string) => void, signal: AbortSignal): Promise<TurnResult>;
@@ -21,6 +24,7 @@ export class WorkerPool implements TurnExecutor {
   private spawn(workerId: number): Slot {
     const child = fork(this.workerModule, [], {
       detached: process.platform !== "win32",
+      windowsHide: true,
       stdio: ["ignore", "ignore", "ignore", "ipc"],
       env: { ...process.env, COPILOT_GITHUB_TOKEN: this.token },
     });
@@ -86,17 +90,31 @@ export class WorkerPool implements TurnExecutor {
     }
   }
 
-  private kill(child: ChildProcess, signal: NodeJS.Signals): void {
-    if (!child.pid) return;
-    try {
-      if (process.platform !== "win32") process.kill(-child.pid, signal);
-      else child.kill(signal);
-    } catch (error) {
+  private async kill(child: ChildProcess): Promise<void> {
+    const pid = child.pid;
+    if (!pid || child.exitCode !== null || child.signalCode !== null) return;
+    if (process.platform === "win32") {
+      try {
+        // Terminate the owned worker AND its runtime descendants. Killing only
+        // the worker on Windows can leave an in-flight model call running.
+        await exec("taskkill.exe", ["/PID", String(pid), "/T", "/F"], { windowsHide: true, timeout: 10_000 });
+      } catch (error) {
+        if (child.exitCode !== null || child.signalCode !== null) return;
+        try { process.kill(pid, 0); }
+        catch (status) {
+          if (status instanceof Error && "code" in status && status.code === "ESRCH") return;
+        }
+        throw error;
+      }
+      return;
+    }
+    try { process.kill(-pid, "SIGKILL"); }
+    catch (error) {
       if (error instanceof Error && "code" in error && error.code === "ESRCH") return;
       if (error instanceof Error && "code" in error && error.code === "EPERM") {
-        // Some managed hosts disallow group signals. Cooperative cancellation already
-        // asks the worker to stop its owned runtime; reap the direct child as a last resort.
-        child.kill(signal);
+        // Managed hosts may prohibit group signals. Cooperative cancellation
+        // already asks the worker to stop its runtime before this last resort.
+        child.kill("SIGKILL");
         return;
       }
       throw error;
@@ -105,14 +123,24 @@ export class WorkerPool implements TurnExecutor {
 
   async close(): Promise<void> {
     this.closed = true;
-    await Promise.all([...this.children].map(child => {
-      if (child.exitCode !== null || child.signalCode !== null) return;
+    const results = await Promise.allSettled([...this.children].map(async child => {
+      if (!child.pid || child.exitCode !== null || child.signalCode !== null) return;
       const pending = Promise.withResolvers<void>();
+      let escalation: Promise<void> | undefined;
       child.once("exit", () => { clearTimeout(timer); pending.resolve(); });
-      const timer = setTimeout(() => this.kill(child, "SIGKILL"), 2000);
+      const timer = setTimeout(() => {
+        escalation = this.kill(child);
+        void escalation.catch(pending.reject);
+      }, 2000);
       this.requestStop(child);
-      return pending.promise;
+      try {
+        await pending.promise;
+        // taskkill can report the root's exit before finishing its descendants.
+        await escalation;
+      } finally { clearTimeout(timer); }
     }));
     this.slots.clear();
+    const failure = results.find((result): result is PromiseRejectedResult => result.status === "rejected");
+    if (failure) throw failure.reason;
   }
 }

@@ -1,5 +1,5 @@
-import { constants } from "node:fs";
-import { open } from "node:fs/promises";
+import { constants, type BigIntStats } from "node:fs";
+import { lstat, open, type FileHandle } from "node:fs/promises";
 import { join } from "node:path";
 
 export const COUNTS = [6, 1, 1, 1, 2] as const;
@@ -33,15 +33,37 @@ export async function saveSignups(workspace: string, number: number, value: unkn
   return saveCsv(workspace, value);
 }
 
-export async function readCsv(workspace: string): Promise<string> {
-  const file = await open(join(workspace, CSV_NAME), constants.O_RDONLY | constants.O_NOFOLLOW);
+function checkCsv(stat: BigIntStats): void {
+  if (stat.isSymbolicLink() || !stat.isFile() || stat.nlink !== 1n || stat.size > MAX_CSV_BYTES) {
+    throw new Error("Expected a small, unlinked regular CSV file");
+  }
+}
+
+// Only the host chooses open flags; neither callers nor model tools choose the file path.
+export async function openCsv(workspace: string, flags: number): Promise<FileHandle> {
+  if (flags !== constants.O_RDONLY && flags !== (constants.O_WRONLY | constants.O_APPEND)) {
+    throw new Error("CSV files may only be read or appended without creation or truncation");
+  }
+  const path = join(workspace, CSV_NAME);
+  const before = await lstat(path, { bigint: true });
+  checkCsv(before);
+  const file = await open(path, flags | (process.platform === "win32" ? 0 : constants.O_NOFOLLOW));
   try {
-    const stat = await file.stat();
-    if (!stat.isFile() || stat.nlink !== 1 || stat.size > MAX_CSV_BYTES) {
-      throw new Error("Expected a small, unlinked regular CSV file");
+    const after = await file.stat({ bigint: true });
+    checkCsv(after);
+    if (after.dev !== before.dev || after.ino !== before.ino || after.size !== before.size) {
+      throw new Error("CSV file changed while opening");
     }
-    return await file.readFile("utf8");
-  } finally { await file.close(); }
+    return file;
+  } catch (error) {
+    await file.close();
+    throw error;
+  }
+}
+
+export async function readCsv(workspace: string): Promise<string> {
+  const file = await openCsv(workspace, constants.O_RDONLY);
+  try { return await file.readFile("utf8"); } finally { await file.close(); }
 }
 
 export async function verifyCsv(workspace: string, number: number, updated: boolean): Promise<void> {
