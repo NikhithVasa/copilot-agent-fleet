@@ -1,11 +1,11 @@
 import { randomUUID } from "node:crypto";
-import { appendFileSync, renameSync, writeFileSync, constants } from "node:fs";
+import { appendFileSync, constants } from "node:fs";
 import { mkdir, open } from "node:fs/promises";
 import { basename, join } from "node:path";
 import { publicError } from "./auth.js";
 import { WorkerPool, type TurnExecutor } from "./pool.js";
 import { countPrompt, openCsv, readCsv, savePrompt, verifyAnswer, verifyCsv } from "./signups.js";
-import { SnapshotStore, type AgentState } from "./store.js";
+import { atomicJson, SnapshotStore, type AgentState } from "./store.js";
 import type { FleetEvent, Phase, RunSummary, TurnJob } from "./types.js";
 
 export interface FleetOptions {
@@ -45,10 +45,14 @@ export async function runFleet(options: FleetOptions): Promise<RunSummary> {
     agents, workers, followUps, completedTurns: 0, verifiedHandoffs: 0,
     maxConcurrent: 0, startedAt: new Date().toISOString(),
   };
+  let publication = Promise.resolve();
   const persist = () => {
-    const path = join(runDirectory, "summary.json");
-    writeFileSync(`${path}.tmp`, `${JSON.stringify(summary, null, 2)}\n`, { mode: 0o600 });
-    renameSync(`${path}.tmp`, path);
+    const snapshot = { ...summary };
+    const write = publication.then(() => atomicJson(join(runDirectory, "summary.json"), snapshot));
+    // Each caller observes its own failure. Keep the queue usable so the final
+    // failed state can still be published after a preceding write failed.
+    publication = write.catch(() => {});
+    return write;
   };
   let sequence = 0;
   const emit = (event: Omit<FleetEvent, "seq" | "time">) => {
@@ -89,8 +93,8 @@ export async function runFleet(options: FleetOptions): Promise<RunSummary> {
     active++;
     summary.maxConcurrent = Math.max(summary.maxConcurrent, active);
     emit({ type: "turn.started", agentId: state.agentId, workerId, phase });
-    persist();
     try {
+      await persist();
       const result = await executor.run(workerId, job, name => emit({ type: "tool.called", agentId: state.agentId, workerId, phase, detail: name }), controller.signal);
       if (result.sessionId !== state.sessionId) throw new Error("Copilot returned a different conversation identity");
       const requiredTool = phase === "save" ? "save_csv" : "read_csv";
@@ -115,7 +119,7 @@ export async function runFleet(options: FleetOptions): Promise<RunSummary> {
     } catch (error) {
       emit({ type: "turn.failed", agentId: state.agentId, workerId, phase, detail: publicError(error, options.token) });
       throw error;
-    } finally { active--; persist(); }
+    } finally { active--; await persist(); }
   };
   const batch = async (assignments: Array<{ index: number; workerId: number }>, phase: Phase) => {
     let firstFailure: unknown;
@@ -130,9 +134,9 @@ export async function runFleet(options: FleetOptions): Promise<RunSummary> {
     const failure = results.find((result): result is PromiseRejectedResult => result.status === "rejected");
     if (failure) throw firstFailure ?? failure.reason;
   };
-  persist();
   emit({ type: "run.started" });
   try {
+    await persist();
     await batch(states.map((_, index) => ({ index, workerId: index % workers + 1 })), "save");
     const returning = Array.from({ length: followUps }, (_, i) => {
       const index = Math.floor(i * agents / followUps);
@@ -152,7 +156,7 @@ export async function runFleet(options: FleetOptions): Promise<RunSummary> {
     }
     options.signal?.removeEventListener("abort", abort);
     summary.endedAt = new Date().toISOString();
-    persist();
+    await persist();
     if (summary.status === "completed") emit({ type: "run.completed" });
     else emit({ type: "run.failed", detail: summary.error ?? "Run failed" });
   }

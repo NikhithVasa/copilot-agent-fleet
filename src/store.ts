@@ -1,6 +1,8 @@
 import { randomUUID } from "node:crypto";
 import { cp, lstat, mkdir, readdir, readFile, rename, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
+import { performance } from "node:perf_hooks";
+import { setTimeout as delay } from "node:timers/promises";
 
 export interface AgentState {
   agentId: string;
@@ -14,7 +16,22 @@ export interface AgentState {
 export async function atomicJson(path: string, value: unknown): Promise<void> {
   const temporary = `${path}.${randomUUID()}.tmp`;
   await writeFile(temporary, `${JSON.stringify(value, null, 2)}\n`, { flag: "wx", mode: 0o600 });
-  try { await rename(temporary, path); }
+  try {
+    const deadline = performance.now() + 2000;
+    let pause = 5;
+    for (;;) {
+      try { await rename(temporary, path); break; }
+      catch (error) {
+        // Windows can deny replacement while a dashboard/virus scanner has the
+        // destination open. Keep the old file intact and yield so readers close.
+        if (process.platform !== "win32" || !(error instanceof Error) || !("code" in error)
+          || !["EPERM", "EACCES", "EBUSY"].includes(String(error.code))
+          || performance.now() >= deadline) throw error;
+        await delay(pause);
+        pause = Math.min(pause * 2, 100);
+      }
+    }
+  }
   catch (error) { await rm(temporary, { force: true }); throw error; }
 }
 

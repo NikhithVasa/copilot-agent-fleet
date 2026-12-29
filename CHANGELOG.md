@@ -13,6 +13,7 @@
 - Offline automated tests using explicitly injected deterministic harnesses, with CI configured for Ubuntu Node.js 22/24, macOS Node.js 22, and native Windows Node.js 22/24 without Copilot secrets or billable prompts. Windows CI enables Developer Mode only for symlink regression tests and preserves LF source fixtures.
 - Native Windows 10/11 x64 support, including process-tree cleanup using `taskkill /PID <pid> /T /F` as the Windows fallback, alongside POSIX process-group cleanup on macOS and Linux.
 - Cross-platform filesystem checks for workspace/checkpoint paths and symlink boundaries.
+- Atomic metadata replacement tolerates short-lived Windows file locks without removing the previous file; summary updates are serialized asynchronously so dashboard readers can close their handles.
 - PowerShell setup with official Git for Windows, Node.js LTS, GitHub CLI authentication, and private run-root guidance using Windows folder ACLs. No WSL, Docker, elevation, Developer Mode, or separately installed Copilot CLI is needed at runtime.
 - Runnable setup and usage documentation, security/privacy boundaries, inspiration credit, and MIT licensing for new code.
 
